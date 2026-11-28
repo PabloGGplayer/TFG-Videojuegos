@@ -1,4 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { AuthProvider } from './context/AuthContext';
 import ProtectedRoute from './components/ProtectedRoute';
 import Navbar from './components/Navbar';
 import LoginPage from './pages/LoginPage';
@@ -17,43 +18,49 @@ function PrivateLayout({ children }) {
 
 function App() {
   return (
-    <BrowserRouter>
-      <Routes>
-        {/* Ruta pública */}
-        <Route path="/login" element={<LoginPage />} />
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          {/* Ruta pública */}
+          <Route path="/login" element={<LoginPage />} />
 
-        {/* Rutas protegidas (requieren sesión activa) */}
-        <Route element={<ProtectedRoute />}>
-          <Route
-            path="/dashboard"
-            element={
-              <PrivateLayout>
-                <DashboardPage />
-              </PrivateLayout>
-            }
-          />
-          <Route
-            path="/catalogo"
-            element={
-              <PrivateLayout>
-                <CatalogPage />
-              </PrivateLayout>
-            }
-          />
-          <Route
-            path="/empresa"
-            element={
-              <PrivateLayout>
-                <CompanyAdminPage />
-              </PrivateLayout>
-            }
-          />
-        </Route>
+          {/* Rutas para cualquier usuario autenticado */}
+          <Route element={<ProtectedRoute />}>
+            <Route
+              path="/dashboard"
+              element={
+                <PrivateLayout>
+                  <DashboardPage />
+                </PrivateLayout>
+              }
+            />
+            <Route
+              path="/catalogo"
+              element={
+                <PrivateLayout>
+                  <CatalogPage />
+                </PrivateLayout>
+              }
+            />
+          </Route>
 
-        {/* Redirección por defecto */}
-        <Route path="*" element={<Navigate to="/dashboard" replace />} />
-      </Routes>
-    </BrowserRouter>
+          {/* Rutas exclusivas para administradores */}
+          <Route element={<ProtectedRoute allowedRoles={['superadmin', 'admin_empresa']} />}>
+            <Route
+              path="/empresa"
+              element={
+                <PrivateLayout>
+                  <CompanyAdminPage />
+                </PrivateLayout>
+              }
+            />
+          </Route>
+
+          {/* Redirección por defecto */}
+          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
   );
 }
 

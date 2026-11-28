@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 import './LoginPage.css';
 
 function LoginPage() {
   const navigate = useNavigate();
+  const { login } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -33,8 +35,7 @@ function LoginPage() {
         throw new Error(data.detail || 'Error al iniciar sesión');
       }
 
-      // Guardamos el token JWT real devuelto por FastAPI
-      localStorage.setItem('token', data.access_token);
+      await login(data.access_token);
       navigate('/dashboard');
     } catch (err) {
       if (err.message === 'Failed to fetch') {
