@@ -50,3 +50,19 @@ class JuegoCreate(JuegoBase):
 class Juego(JuegoBase):
     id: int
     model_config = ConfigDict(from_attributes=True)
+
+# Gestión de empresas y licencias
+class EmpresaUsuarioCreate(BaseModel):
+    nombre: str
+    email: EmailStr
+    password: str
+    rol: str = "trabajador"
+
+class EmpresaResumen(BaseModel):
+    id: int
+    nombre: str
+    plan: str | None = None
+    limite_licencias: int = 0
+    licencias_ocupadas: int = 0
+    licencias_disponibles: int = 0
+    usuarios: list[Usuario] = []

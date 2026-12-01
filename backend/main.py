@@ -113,6 +113,105 @@ def listar_usuarios_empresa(
         raise HTTPException(status_code=403, detail="No puedes consultar usuarios de otra empresa")
     return db.query(models.Usuario).filter(models.Usuario.empresa_id == empresa_id).all()
 
+@app.get("/empresas/{empresa_id}/resumen", response_model=schemas.EmpresaResumen)
+def obtener_resumen_empresa(
+    empresa_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(require_roles(["superadmin", "admin_empresa"]))
+):
+    if current_user.rol == "admin_empresa" and current_user.empresa_id != empresa_id:
+        raise HTTPException(status_code=403, detail="No puedes consultar datos de otra empresa")
+
+    empresa = db.query(models.Empresa).filter(models.Empresa.id == empresa_id).first()
+    if not empresa:
+        raise HTTPException(status_code=404, detail="Empresa no encontrada")
+
+    suscripcion = db.query(models.Suscripcion).filter(models.Suscripcion.empresa_id == empresa_id).first()
+    usuarios = db.query(models.Usuario).filter(models.Usuario.empresa_id == empresa_id).all()
+
+    plan = suscripcion.plan if suscripcion else "Sin suscripción"
+    limite = suscripcion.limite_licencias if suscripcion else 0
+    ocupadas = len(usuarios)
+    disponibles = max(0, limite - ocupadas)
+
+    return schemas.EmpresaResumen(
+        id=empresa.id,
+        nombre=empresa.nombre,
+        plan=plan,
+        limite_licencias=limite,
+        licencias_ocupadas=ocupadas,
+        licencias_disponibles=disponibles,
+        usuarios=usuarios
+    )
+
+@app.post("/empresas/{empresa_id}/usuarios", response_model=schemas.Usuario)
+def alta_usuario_empresa(
+    empresa_id: int,
+    usuario: schemas.EmpresaUsuarioCreate,
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(require_roles(["superadmin", "admin_empresa"]))
+):
+    if current_user.rol == "admin_empresa" and current_user.empresa_id != empresa_id:
+        raise HTTPException(status_code=403, detail="No puedes añadir usuarios a otra empresa")
+
+    if usuario.rol not in ["trabajador", "admin_empresa"]:
+        raise HTTPException(status_code=400, detail="Rol no permitido para miembros de empresa")
+
+    if db.query(models.Usuario).filter(models.Usuario.email == usuario.email).first():
+        raise HTTPException(status_code=400, detail="El email ya está registrado")
+
+    empresa = db.query(models.Empresa).filter(models.Empresa.id == empresa_id).first()
+    if not empresa:
+        raise HTTPException(status_code=404, detail="La empresa no existe")
+
+    suscripcion = db.query(models.Suscripcion).filter(models.Suscripcion.empresa_id == empresa_id).first()
+    if not suscripcion:
+        raise HTTPException(status_code=400, detail="La empresa no tiene una suscripción activa")
+
+    usuarios_actuales = db.query(models.Usuario).filter(models.Usuario.empresa_id == empresa_id).count()
+    if usuarios_actuales >= suscripcion.limite_licencias:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Límite de licencias alcanzado ({suscripcion.limite_licencias} máximo para el plan {suscripcion.plan})"
+        )
+
+    nuevo_usuario = models.Usuario(
+        nombre=usuario.nombre,
+        email=usuario.email,
+        hashed_password=get_password_hash(usuario.password),
+        rol=usuario.rol,
+        empresa_id=empresa_id
+    )
+    db.add(nuevo_usuario)
+    db.commit()
+    db.refresh(nuevo_usuario)
+    return nuevo_usuario
+
+@app.delete("/empresas/{empresa_id}/usuarios/{usuario_id}")
+def baja_usuario_empresa(
+    empresa_id: int,
+    usuario_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(require_roles(["superadmin", "admin_empresa"]))
+):
+    if current_user.rol == "admin_empresa" and current_user.empresa_id != empresa_id:
+        raise HTTPException(status_code=403, detail="No puedes eliminar usuarios de otra empresa")
+
+    if current_user.id == usuario_id:
+        raise HTTPException(status_code=400, detail="No puedes eliminar tu propio usuario")
+
+    usuario = (
+        db.query(models.Usuario)
+        .filter(models.Usuario.id == usuario_id, models.Usuario.empresa_id == empresa_id)
+        .first()
+    )
+    if not usuario:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado en esta empresa")
+
+    db.delete(usuario)
+    db.commit()
+    return {"mensaje": "Usuario eliminado y licencia liberada"}
+
 @app.post("/suscripciones/", response_model=schemas.Suscripcion)
 def crear_o_actualizar_suscripcion(suscripcion: schemas.SuscripcionCreate, db: Session = Depends(get_db)):
     empresa = db.query(models.Empresa).filter(models.Empresa.id == suscripcion.empresa_id).first()
