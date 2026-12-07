@@ -236,6 +236,15 @@ def crear_o_actualizar_suscripcion(suscripcion: schemas.SuscripcionCreate, db: S
     db.refresh(nueva_suscripcion)
     return nueva_suscripcion
 
+def verificar_suscripcion_activa(usuario: models.Usuario, db: Session):
+    if usuario.rol == "superadmin":
+        return
+    if not usuario.empresa_id:
+        raise HTTPException(status_code=403, detail="No perteneces a ninguna empresa con suscripción activa")
+    suscripcion = db.query(models.Suscripcion).filter(models.Suscripcion.empresa_id == usuario.empresa_id).first()
+    if not suscripcion:
+        raise HTTPException(status_code=403, detail="Tu empresa no tiene una suscripción activa para acceder al catálogo")
+
 @app.post("/juegos/", response_model=schemas.Juego)
 def crear_juego(
     juego: schemas.JuegoCreate,
@@ -245,7 +254,7 @@ def crear_juego(
     db_juego = models.Juego(
         titulo=juego.titulo,
         descripcion=juego.descripcion,
-        precio_suscripcion=juego.precio_suscripcion
+        categoria=juego.categoria
     )
     db.add(db_juego)
     db.commit()
@@ -253,5 +262,49 @@ def crear_juego(
     return db_juego
 
 @app.get("/juegos/", response_model=List[schemas.Juego])
-def listar_juegos(db: Session = Depends(get_db)):
+def listar_juegos(
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(get_current_user)
+):
+    verificar_suscripcion_activa(current_user, db)
     return db.query(models.Juego).all()
+
+@app.post("/sesiones/", response_model=schemas.SesionJuego)
+def registrar_sesion_juego(
+    sesion: schemas.SesionJuegoCreate,
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(get_current_user)
+):
+    verificar_suscripcion_activa(current_user, db)
+
+    if sesion.duracion_minutos <= 0:
+        raise HTTPException(status_code=400, detail="La duración debe ser mayor que 0 minutos")
+
+    juego = db.query(models.Juego).filter(models.Juego.id == sesion.juego_id).first()
+    if not juego:
+        raise HTTPException(status_code=404, detail="Juego no encontrado")
+
+    nueva_sesion = models.SesionJuego(
+        usuario_id=current_user.id,
+        juego_id=sesion.juego_id,
+        empresa_id=current_user.empresa_id,
+        duracion_minutos=sesion.duracion_minutos,
+        puntuacion=sesion.puntuacion
+    )
+    db.add(nueva_sesion)
+    db.commit()
+    db.refresh(nueva_sesion)
+    return nueva_sesion
+
+@app.get("/sesiones/mis-sesiones", response_model=List[schemas.SesionJuego])
+def listar_mis_sesiones(
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(get_current_user)
+):
+    return (
+        db.query(models.SesionJuego)
+        .filter(models.SesionJuego.usuario_id == current_user.id)
+        .order_by(models.SesionJuego.fecha_inicio.desc())
+        .limit(10)
+        .all()
+    )

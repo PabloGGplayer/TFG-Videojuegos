@@ -1,3 +1,4 @@
+from datetime import datetime
 from pydantic import BaseModel, ConfigDict, EmailStr
 
 #EMPRESAS
@@ -38,11 +39,11 @@ class Suscripcion(SuscripcionBase):
     empresa_id: int
     model_config = ConfigDict(from_attributes=True)
 
-#JUEGOS 
+# JUEGOS
 class JuegoBase(BaseModel):
     titulo: str
     descripcion: str | None = None
-    precio_suscripcion: float
+    categoria: str = "General"
 
 class JuegoCreate(JuegoBase):
     pass
@@ -66,3 +67,20 @@ class EmpresaResumen(BaseModel):
     licencias_ocupadas: int = 0
     licencias_disponibles: int = 0
     usuarios: list[Usuario] = []
+
+# SESIONES DE JUEGO (TELEMETRÍA)
+class SesionJuegoCreate(BaseModel):
+    juego_id: int
+    duracion_minutos: int
+    puntuacion: int = 0
+
+class SesionJuego(BaseModel):
+    id: int
+    usuario_id: int
+    juego_id: int
+    empresa_id: int | None = None
+    duracion_minutos: int
+    puntuacion: int
+    fecha_inicio: datetime
+    juego: Juego | None = None
+    model_config = ConfigDict(from_attributes=True)
