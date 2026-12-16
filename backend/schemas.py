@@ -1,5 +1,6 @@
 from datetime import datetime
 from pydantic import BaseModel, ConfigDict, EmailStr
+from typing import Optional
 
 #EMPRESAS
 class EmpresaBase(BaseModel):
@@ -84,3 +85,9 @@ class SesionJuego(BaseModel):
     fecha_inicio: datetime
     juego: Juego | None = None
     model_config = ConfigDict(from_attributes=True)
+
+class MetabaseEmbedResponse(BaseModel):
+    token: str
+    iframe_url: str
+    empresa_id_filtrada: Optional[int] = None
+    es_global: bool

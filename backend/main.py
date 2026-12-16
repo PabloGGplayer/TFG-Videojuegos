@@ -1,13 +1,16 @@
-from typing import List
+from typing import List, Optional
 from fastapi import FastAPI, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from fastapi.middleware.cors import CORSMiddleware
+from jose import jwt
 
 from auth import verify_password, create_access_token, get_password_hash, get_current_user, require_roles
 import models
 import schemas
 from database import engine, get_db
+import os
+import time
 
 # Crea las tablas en la base de datos si aún no existen
 models.Base.metadata.create_all(bind=engine)
@@ -307,4 +310,58 @@ def listar_mis_sesiones(
         .order_by(models.SesionJuego.fecha_inicio.desc())
         .limit(10)
         .all()
+    )
+
+METABASE_SITE_URL = os.getenv("METABASE_SITE_URL", "http://localhost:3000")
+METABASE_SECRET_KEY = os.getenv(
+    "METABASE_SECRET_KEY",
+    "82a2f06e1374c340b0d554b6b62da1dcfd85fd44affe3f83ef2e29d866d8c4b7",
+)
+METABASE_DASHBOARD_ID = int(os.getenv("METABASE_DASHBOARD_ID", "2"))
+
+
+@app.get("/analytics/metabase-token", response_model=schemas.MetabaseEmbedResponse)
+def obtener_token_metabase(
+    empresa_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(get_current_user),
+):
+    verificar_suscripcion_activa(current_user, db)
+
+    if current_user.rol == "superadmin":
+        if empresa_id is not None:
+            empresa = db.query(models.Empresa).filter(models.Empresa.id == empresa_id).first()
+            if not empresa:
+                raise HTTPException(status_code=404, detail="La empresa especificada no existe")
+            params_empresa = [empresa_id]
+            empresa_filtrada = empresa_id
+            es_global = False
+        else:
+            params_empresa = []
+            empresa_filtrada = None
+            es_global = True
+    else:
+        if empresa_id is not None and empresa_id != current_user.empresa_id:
+            raise HTTPException(
+                status_code=403,
+                detail="No tienes permisos para visualizar métricas de otra empresa",
+            )
+        params_empresa = [current_user.empresa_id]
+        empresa_filtrada = current_user.empresa_id
+        es_global = False
+
+    payload = {
+        "resource": {"dashboard": METABASE_DASHBOARD_ID},
+        "params": {"empresa_id": params_empresa},
+        "exp": int(time.time()) + (10 * 60),
+    }
+
+    token = jwt.encode(payload, METABASE_SECRET_KEY, algorithm="HS256")
+    iframe_url = f"{METABASE_SITE_URL}/embed/dashboard/{token}#bordered=true&titled=true"
+
+    return schemas.MetabaseEmbedResponse(
+        token=token,
+        iframe_url=iframe_url,
+        empresa_id_filtrada=empresa_filtrada,
+        es_global=es_global,
     )
